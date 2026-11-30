@@ -16,7 +16,7 @@ Sapsut transforms Husky Hunt from a 24-hour sprint with a weeks-long wait into a
 
 ## Demo
 
-[[https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing]](https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing)
+https://drive.google.com/file/d/1_4RqZgaQGJyDWshWAVPmyT20lENLSUi0/view?usp=drive_link
 
 ## Quick Tidbit:
 
@@ -79,8 +79,19 @@ Scope Diagram
 - **Mobile app**: Expo / React Native (Expo Router).
 - **Backend API**: FastAPI (`backend/main.py`), with routes for tasks, submissions, teams, leaderboard, and organizer actions.
 - **Database + storage**: Supabase (tables for tasks/submissions/teams, plus storage buckets for photos).
-- **Organizer gating**: organizer routes are protected (organizers provide an organizer code in the app to access admin flows).
+- **Organizer gating**: organizers enter the organizer code (`ORGANIZER_DEMO_CODE`) once; `POST /organizer/session` exchanges it for a signed session token valid for 24 hours. Wrong codes are rate limited per IP (10 failures per 5 minutes).
+- **Team sessions**: participants join with their team's invite code (`POST /teams/join`) and get a signed team token valid for 7 days (`TEAM_SESSION_SECRET`). Submissions are tied to the token's team.
+- **Light / dark mode**: follows the system setting by default; the theme toggle overrides it, and the choice is saved on the device.
 - **Dev MCPs**: used Supabase / GitHub / Figma MCPs during development.
+
+### Submission integrity and abuse limits
+
+- **Task windows**: the server only lists tasks that are active and past `opens_at`, and only accepts submissions before `closes_at`. Closed tasks stay visible.
+- **One submission per task**: for tasks that don't allow multiple submissions, the database enforces one non-error submission per team (a unique index from `supabase/migrations/20261014000000_submission_integrity.sql`). A duplicate gets a clear error instead of a second row.
+- **Atomic criteria replace**: editing a task's criteria swaps them in one database call, so a failed save keeps the old criteria.
+- **Rate limits** (in memory, per backend process): 50 submissions per team per 10 minutes; 200 failed invite-code attempts per IP per 10 minutes.
+- **Request size cap**: request bodies over 11 MB are rejected with `413` (photos up to 10 MB).
+- **Production mode**: with `ENV=production`, `/docs`, `/redoc` and `/openapi.json` are turned off.
 
 ### Data flow (scoring)
 
@@ -116,42 +127,60 @@ npm install
 Backend:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
+python3 -m venv backend/venv
+source backend/venv/bin/activate
 pip install -r backend/requirements.txt
 ```
 
 ### 2) Environment variables
 
-Create `backend/.env` (the backend loads env via `python-dotenv`).
+Copy `backend/.env.example` to `backend/.env` (the backend loads env via `python-dotenv`).
 
 Required:
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `SUPABASE_STORAGE_BUCKET` (bucket name used for images)
 - `OPENAI_API_KEY`
 - `ANTHROPIC_API_KEY`
+- `ORGANIZER_DEMO_CODE` (organizer access code; 12+ random characters. Changing it signs out every organizer)
+- `TEAM_SESSION_SECRET` (signs team tokens; 32+ random characters, different from the organizer code. Changing it signs out every team). Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`
 
 Optional:
 
+- `SUPABASE_STORAGE_BUCKET` (bucket for photos; default `submission-photos`)
+- `CORS_ALLOW_ORIGINS` (comma-separated origins, `*` is ignored; default `http://localhost:8081,http://localhost:19006`)
 - `AUTO_APPROVE_CONFIDENCE_THRESHOLD`
 - `AUTO_APPROVE_MAX_SCORE_CONFIDENCE_THRESHOLD`
-- `ENV` (defaults to `dev`)
+- `ENV` (set to `production` in deployed environments to hide the API docs)
 
-### 3) Run the backend API
+The app reads its config from a root `.env`:
 
-From the repo root:
+- `EXPO_PUBLIC_API_BASE_URL` (backend URL)
+- `EXPO_PUBLIC_SUPABASE_URL`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+
+### 3) Apply database migrations
+
+Migrations live in `supabase/migrations/`. Apply them before (or together with) deploying the backend; editing task criteria needs the function added by the submission-integrity migration.
 
 ```bash
-uvicorn backend.main:app --reload --port 8000
+supabase db push
+```
+
+### 4) Run the backend API
+
+From `backend/` (the backend imports its modules as `services`, `routes`, etc.):
+
+```bash
+cd backend
+uvicorn main:app --reload --port 8000
 ```
 
 Health check:
 
 - `GET /health`
 
-### 4) Run the mobile app
+### 5) Run the mobile app
 
 ```bash
 npm run start
@@ -164,8 +193,10 @@ Then open on iOS/Android via Expo Go or a dev client, depending on your setup.
 Backend tests:
 
 ```bash
-pytest -q
+backend/venv/bin/pytest backend/tests/ -q
 ```
+
+The other checks CI runs (lint, types, formatting) are listed in `CLAUDE.md`.
 
 ## Error handling notes
 
@@ -178,4 +209,4 @@ pytest -q
 - Add swipe gestures for faster organizer review.
 - Add file upload retry flows.
 - Add a notifications system (e.g., submission status updates / organizer alerts).
-- Add dark mode.
+- Share rate-limit state across backend workers (it's currently in memory, per process).
