@@ -16,7 +16,7 @@ Sapsut transforms Husky Hunt from a 24-hour sprint with a weeks-long wait into a
 
 ## Demo
 
-[https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing](https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing)
+[[https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing]](https://drive.google.com/file/d/1LMcKjvp_Rk_65xzyr0C0og7QVOUPawNl/view?usp=sharing)
 
 ## Quick Tidbit:
 
